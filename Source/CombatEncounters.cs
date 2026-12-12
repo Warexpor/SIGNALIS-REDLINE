@@ -14,8 +14,8 @@ internal sealed class CombatEncounters(RedlineSettings settings, Action<string> 
     private readonly List<EnemyController> stock = new();
     private bool networkedLogged;
     private bool idleLogged;
-    private Room room;
-    private float readyAt;
+    private Room waitingRoom;
+    private float waitUntil;
 
     public void SceneChanged()
     {
@@ -23,15 +23,33 @@ internal sealed class CombatEncounters(RedlineSettings settings, Action<string> 
         extras.RemoveAll(extra => !extra.Actor);
         foreach (int id in new List<int>(evaluated.Keys))
             if (!evaluated[id]) evaluated.Remove(id);
-        room = null;
+        waitingRoom = null;
+        waitUntil = 0f;
+    }
+
+    private static bool CanEvaluate => PlayerState.player
+        && PlayerState.gameState is PlayerState.gameStates.play or PlayerState.gameStates.cutscene or PlayerState.gameStates.traversing
+        && !PlayerState.noplayer && !PlayerState.paused && !PlayerState.pauseMenu
+        && !PlayerState.eventScreen && !PlayerState.gameOver;
+
+    public void RoomEntered(Room entered)
+    {
+        if (!entered)
+            return;
+        TryEvaluate(entered, fromEnter: true);
     }
 
     public void Tick()
     {
+        TryEvaluate(PlayerState.currentRoom, fromEnter: false);
+    }
+
+    private void TryEvaluate(Room current, bool fromEnter)
+    {
         float rate = RedlineSettings.Read(settings.ReinforcementRate, 1f);
-        if (rate <= 0f || !CombatWorld.Playing || !AstarPath.active)
+        if (rate <= 0f || !CanEvaluate || !AstarPath.active)
         {
-            if (!idleLogged)
+            if (!fromEnter && !idleLogged)
             {
                 idleLogged = true;
                 log($"reinforcements idle rate={rate} astar={AstarPath.active != null} {CombatWorld.DescribePlaying()}");
@@ -52,28 +70,42 @@ internal sealed class CombatEncounters(RedlineSettings settings, Action<string> 
             }
             return;
         }
-        var current = PlayerState.currentRoom;
         if (!current || !current.chunk || !current.chunk.activeInHierarchy || evaluated.ContainsKey(current.GetInstanceID()))
             return;
-        if (room != current)
-        {
-            room = current;
-            readyAt = Time.time + 0.45f;
-            return;
-        }
-        if (Time.time < readyAt)
-            return;
-        evaluated.Add(current.GetInstanceID(), current);
 
         var player = PlayerState.player.transform.position;
         stock.Clear();
         int candidates = 0;
+        bool pendingManager = false;
+        foreach (var roomManager in current.GetComponentsInChildren<EnemyManager>(true))
+        {
+            if (!roomManager || roomManager.Kolibri)
+                continue;
+            if (!roomManager.gameObject.activeInHierarchy || !roomManager.inOperation
+                || roomManager.enemies == null || roomManager.enemies.Count == 0)
+            {
+                pendingManager = true;
+                continue;
+            }
+            bool anyActive = false;
+            foreach (var listed in roomManager.enemies)
+                if (listed && listed.isActiveAndEnabled)
+                {
+                    anyActive = true;
+                    break;
+                }
+            if (!anyActive && !roomManager.cleared)
+                pendingManager = true;
+        }
         foreach (var target in current.GetComponentsInChildren<EnemyController>(false))
         {
             if (!target || !target.isActiveAndEnabled || !EnemyEffects.IsStandardReplika(target) || !target.agent
                 || !target.hitbox || target.customSleep)
                 continue;
             candidates++;
+            var candidateManager = target.GetComponentInParent<EnemyManager>();
+            if (candidateManager && !candidateManager.inOperation && !candidateManager.Kolibri)
+                pendingManager = true;
             if (string.IsNullOrEmpty(StockId(target)))
             {
                 log($"reinforcement source without save id type={target.Preset.Type}");
@@ -81,9 +113,22 @@ internal sealed class CombatEncounters(RedlineSettings settings, Action<string> 
             }
             stock.Add(target);
         }
+        if (pendingManager)
+        {
+            if (waitingRoom != current)
+            {
+                waitingRoom = current;
+                waitUntil = Time.time + 1.5f;
+                return;
+            }
+            if (Time.time < waitUntil)
+                return;
+        }
+        waitingRoom = null;
+        evaluated.Add(current.GetInstanceID(), current);
         if (stock.Count == 0)
         {
-            log($"reinforcements room={current.roomName} native=0/{candidates} extra=0");
+            log($"reinforcements room={current.roomName} native=0/{candidates} extra=0 state={PlayerState.gameState}");
             return;
         }
         stock.Sort((a, b) => string.CompareOrdinal(StockId(a), StockId(b)));
@@ -107,12 +152,12 @@ internal sealed class CombatEncounters(RedlineSettings settings, Action<string> 
             if (!saved && (!occupied || source.hitbox.HP <= 0 || source.queuedForRespawn || source.permadeath))
                 continue;
             Vector3 position = SProgress.GetVector("enemy " + id + " pos", source.transform.position);
-            if (!saved && !TryPosition(source, player, out position))
+            if (!saved && !TryPosition(source, player, current.roomName, out position))
                 continue;
             Spawn(source, manager, position, id);
             spawned++;
         }
-        log($"reinforcements room={current.roomName} native={stock.Count}/{candidates} extra={spawned}");
+        log($"reinforcements room={current.roomName} native={stock.Count}/{candidates} extra={spawned} trigger={(fromEnter ? "enter" : "tick")} state={PlayerState.gameState}");
     }
 
     private static string StockId(EnemyController target)
@@ -121,7 +166,7 @@ internal sealed class CombatEncounters(RedlineSettings settings, Action<string> 
         return id != null && !id.StartsWith(ReinforcementId, StringComparison.Ordinal) ? id : null;
     }
 
-    private bool TryPosition(EnemyController source, Vector3 player, out Vector3 position)
+    private bool TryPosition(EnemyController source, Vector3 player, string roomName, out Vector3 position)
     {
         position = default;
         var origin = source.transform.position;
@@ -157,7 +202,7 @@ internal sealed class CombatEncounters(RedlineSettings settings, Action<string> 
             position = candidate;
             return true;
         }
-        log($"reinforcement no footing type={source.Preset.Type} room={room?.roomName}");
+        log($"reinforcement no footing type={source.Preset.Type} room={roomName}");
         return false;
     }
 

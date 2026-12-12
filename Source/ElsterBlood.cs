@@ -12,7 +12,7 @@ internal sealed class ElsterBlood(RedlineSettings settings, Action<string> log)
     private readonly System.Random random = new();
     private readonly Queue<Spray> pending = new(6);
     private readonly List<Surface> surfaces = new(4);
-    private readonly Dictionary<int, Color32[]> originals = new();
+    private readonly Dictionary<Texture, Color32[]> originals = new();
     private readonly Queue<Texture> warmTextures = new();
     private AlternatePlayerController warmPlayer;
     private Mesh sample;
@@ -114,7 +114,7 @@ internal sealed class ElsterBlood(RedlineSettings settings, Action<string> log)
                 if (!Supported(renderer))
                     continue;
                 var texture = renderer.sharedMaterial.mainTexture;
-                if (Paintable(texture) && !originals.ContainsKey(texture.GetInstanceID()) && seen.Add(texture.GetInstanceID()))
+                if (Paintable(texture) && !originals.ContainsKey(texture) && seen.Add(texture.GetInstanceID()))
                     warmTextures.Enqueue(texture);
             }
         }
@@ -188,17 +188,17 @@ internal sealed class ElsterBlood(RedlineSettings settings, Action<string> log)
         log($"elster blood distance={hit.Distance:F1} strength={hit.Strength:F2} stomp={hit.Stomp} texels={pixels}");
     }
 
-    private static bool Paintable(Texture texture) => texture && texture.width <= 512 && texture.height <= 512
-        && texture.name.StartsWith("elster_", StringComparison.OrdinalIgnoreCase);
+    private static bool Paintable(Texture texture) => texture
+        && texture.width > 8 && texture.height > 8 && texture.width <= 1024 && texture.height <= 1024;
 
     private static bool Supported(SkinnedMeshRenderer renderer)
     {
-        if (!renderer || !renderer.enabled || !renderer.sharedMaterial
-            || renderer.forceRenderingOff && !renderer.transform.Find("REDLINE Cut Skin"))
+        if (!renderer || !renderer.enabled || !renderer.sharedMaterial || renderer.bones.Length == 0
+            || SkinCut.IsEffectsPass(renderer) || SkinCut.IsStockGlitchQuad(renderer)
+            || (renderer.forceRenderingOff && !renderer.transform.Find("REDLINE Cut Skin")))
             return false;
         var mesh = renderer.sharedMesh;
-        return mesh && mesh.isReadable && mesh.subMeshCount == 1 && mesh.name is
-            "Body" or "Body_Suit" or "BodyCrippled" or "BodyUncrippled_Armless" or "Chest_Armor" or "HairHead" or "Helmet";
+        return mesh && mesh.isReadable && mesh.subMeshCount == 1;
     }
 
     private List<ClothingBlood.Ink> Project(SkinnedMeshRenderer renderer, Surface surface, Spray hit, ClothingBlood pattern)
@@ -231,8 +231,7 @@ internal sealed class ElsterBlood(RedlineSettings settings, Action<string> log)
 
     private Color32[] ReadOriginal(Texture source)
     {
-        int id = source.GetInstanceID();
-        if (originals.TryGetValue(id, out var colors))
+        if (originals.TryGetValue(source, out var colors))
             return colors;
 
         var previous = RenderTexture.active;
@@ -248,7 +247,7 @@ internal sealed class ElsterBlood(RedlineSettings settings, Action<string> log)
             colors = new Color32[readback.Length];
             for (int i = 0; i < colors.Length; i++)
                 colors[i] = readback[i];
-            originals.Add(id, colors);
+            originals.Add(source, colors);
             return colors;
         }
         finally
@@ -359,7 +358,7 @@ internal sealed class ElsterBlood(RedlineSettings settings, Action<string> log)
 
         public void Add(List<ClothingBlood.Ink> ink, float now, float lifetime)
         {
-            if (layers.Count == 6) layers.RemoveAt(0);
+            if (layers.Count == 5) layers.RemoveAt(0);
             layers.Add(new Layer(ink, now, lifetime));
             Fade(now);
         }
@@ -375,12 +374,12 @@ internal sealed class ElsterBlood(RedlineSettings settings, Action<string> log)
                 float age = now - layer.Start;
                 float residue = ClothingBlood.Residue(age, layer.Lifetime) / 255f;
                 float wet = ClothingBlood.Wetness(age);
-                var (red, green, blue) = BloodTexture.Crimson(0.73f + 0.39f * wet, 0.08f * wet, false);
+                var (red, green, blue) = BloodTexture.Crimson(0.68f + 0.38f * wet, 0.07f * wet, false);
                 foreach (var spot in layer.Ink)
                 {
                     var color = pixels[spot.Pixel];
-                    float coverage = spot.Coverage * residue * (0.68f + 0.22f * wet);
-                    pixels[spot.Pixel] = new Color32(Blend(color.r, red * 1.22f, coverage),
+                    float coverage = spot.Coverage * residue * (0.58f + 0.24f * wet);
+                    pixels[spot.Pixel] = new Color32(Blend(color.r, red * 1.18f, coverage),
                         Blend(color.g, green, coverage), Blend(color.b, blue, coverage), color.a);
                 }
             }

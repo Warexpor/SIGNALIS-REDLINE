@@ -14,7 +14,7 @@ namespace Redline;
 
 public sealed partial class RedlineMod : MelonMod
 {
-    internal const string Version = "0.3.1";
+    internal const string Version = "0.3.2";
     private static RedlineMod active;
     private static readonly System.Random overkillRandom = new();
     private readonly Dictionary<int, EnemyEffects> enemies = new();
@@ -23,6 +23,7 @@ public sealed partial class RedlineMod : MelonMod
     private readonly Queue<StompHit> stomps = new();
     private readonly HashSet<int> proneSquibs = new();
     private readonly List<(EnemyController Target, string Owner, bool Corpse)> loadedEnemies = new();
+    private readonly List<string> failedHooks = new();
     private BloodEffects blood;
     private ElsterBlood elsterBlood;
     private CutSounds sounds;
@@ -88,7 +89,9 @@ public sealed partial class RedlineMod : MelonMod
         Hook(typeof(UnityEngine.EventSystems.StandaloneInputModule), "Process", nameof(AllowMenuInput), null);
         InstallCombatHooks();
         InstallArianeFlash();
-        Log($"skin map loaded entries={skinMap.Count}");
+        Log($"skin map loaded entries={skinMap.Count} failedHooks={failedHooks.Count}");
+        if (failedHooks.Count > 0)
+            LoggerInstance.Error($"REDLINE: {failedHooks.Count} hook(s) failed ({string.Join(", ", failedHooks)}) - this SIGNALIS build may be unsupported.");
         LoggerInstance.Msg($"REDLINE Combat Overhaul loaded with {skinMap.Count} local skin bindings.");
     }
 
@@ -106,7 +109,10 @@ public sealed partial class RedlineMod : MelonMod
         }
         catch (Exception exception)
         {
-            WarnOnce($"hook {type.Name}.{name}", exception);
+            string label = $"{type.Name}.{name}";
+            failedHooks.Add(label);
+            LoggerInstance.Error($"Hook failed: {label}: {exception.Message}");
+            Log($"hook failed {label}: {exception}");
         }
     }
 
@@ -388,7 +394,7 @@ public sealed partial class RedlineMod : MelonMod
             && EnemyEffects.IsSupported(__instance) // MNHR, KNCR and ADLR keep stock combat and death.
             && !__instance.queuedForRespawn // A queued respawn belongs to a scripted encounter. Leave it native.
             && __instance.staggerType is not (EnemyController.hurtState.critical or EnemyController.hurtState.fire)
-            && InjuryRules.CanOverkill(shot.IsHeavy, before, incomingHp, __instance.Preset.HP))
+            && InjuryRules.CanOverkill(shot.IsHeavy, before, incomingHp, shot.Weapon ? shot.Weapon.Damage : 0f, __instance.Preset.HP))
         {
             int fullHealth = __instance.Preset.HP;
             int revives = __instance.revives;
@@ -901,6 +907,7 @@ public sealed partial class RedlineMod : MelonMod
         elsterBlood?.Clear();
         CutCap.ReleaseMaterial();
         BloodMaterial.Dispose();
+        MagCaches.Clear();
         sounds?.Dispose();
         physics?.ClearLimbs();
         verbose?.Dispose();
@@ -944,10 +951,11 @@ public sealed partial class RedlineMod : MelonMod
         {
             bool finalDeath = impact.FinalDeath && IsFinalDeath(target);
             var sprayOrigin = finalDeath ? point ?? enemy.ShotCenter : Vector3.zero;
+            float weaponDamage = impact.Shot.Weapon ? impact.Shot.Weapon.Damage : 0f;
             enemy.Impact(impact.Shot.Id, dir, shotDirection, point, impact.Rays, impact.Damage, impact.Downed, impact.Critical, finalDeath, impact.Shot.IsHeavy,
                 impact.Shot.Spread, impact.Shot.Rifle, impact.Preview, impact.Pose, settings.Dismember.Value, settings.Ragdoll.Value, settings.Crawl.Value,
                 RedlineSettings.Read(settings.WaistChance, 1f), blood, settings.BloodDensity, sounds, impact.ProneHit,
-                impact.Shot.CanCutBothLegs);
+                impact.Shot.CanCutBothLegs, weaponDamage);
             if (finalDeath && impact.Shot.Id > 0 && !impact.Preview && !impact.ProneHit)
                 elsterBlood.Queue(sprayOrigin, impact.Shot.IsHeavy, false, settings.BloodDensity);
         }

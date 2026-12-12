@@ -7,12 +7,23 @@ namespace Redline;
 // saturation in fogged-out rooms while everything else goes grey.
 internal static class BloodFog
 {
+    private static int cachedCameraFrame = -1;
+    private static Camera cachedCamera;
+
     public static float Factor(Vector3 world)
     {
         if (!RenderSettings.fog)
             return 0f;
         var camera = PlayerState.cameraActive;
-        if (!camera) camera = Camera.main;
+        if (!camera)
+        {
+            if (cachedCameraFrame != Time.frameCount)
+            {
+                cachedCameraFrame = Time.frameCount;
+                cachedCamera = Camera.main;
+            }
+            camera = cachedCamera;
+        }
         if (!camera)
             return 0f;
         float distance = Vector3.Distance(camera.transform.position, world);

@@ -26,7 +26,7 @@ internal sealed class LimbReturn
     private readonly float duration;
     private readonly float originFloor;
 
-    public LimbReturn(SeveredPart severed, Transform bone, float floor, float start)
+    public LimbReturn(SeveredPart severed, Transform bone, float floor, float start, float durationScale = 1f)
     {
         Severed = severed;
         this.bone = bone;
@@ -36,7 +36,7 @@ internal sealed class LimbReturn
         rotation = visual.rotation;
         originFloor = Battlefield.FloorBelow(origin, floor);
         float distance = Battlefield.OnPlane(severed.Socket(bone) - origin).magnitude;
-        duration = Mathf.Clamp(0.52f + distance * 0.05f, 0.62f, 0.95f);
+        duration = Mathf.Clamp(0.52f + distance * 0.05f, 0.62f, 0.95f) * Mathf.Max(0.25f, durationScale);
     }
 
     public SeveredPart Severed { get; }

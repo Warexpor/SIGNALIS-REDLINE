@@ -94,9 +94,16 @@ public sealed partial class RedlineMod
                 try
                 {
                     var copy = new Texture2D(texture.width, texture.height, TextureFormat.RGB24, false);
-                    copy.ReadPixels(new Rect(0, 0, texture.width, texture.height), 0, 0);
-                    copy.Apply();
-                    return ImageConversion.EncodeToPNG(copy);
+                    try
+                    {
+                        copy.ReadPixels(new Rect(0, 0, texture.width, texture.height), 0, 0);
+                        copy.Apply();
+                        return ImageConversion.EncodeToPNG(copy);
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.Destroy(copy);
+                    }
                 }
                 finally
                 {

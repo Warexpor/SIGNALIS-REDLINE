@@ -114,6 +114,7 @@ internal sealed class WeaponAudio(RedlineSettings settings, Action<string> log)
     private ChannelGroup outputGroup;
     private DSP outputLimiter;
     private bool outputPrepared;
+    private float outputRetryAt;
     private ChannelGroup mixGroup;
     private DSP limiter;
     private ChannelGroup reportGroup;
@@ -277,7 +278,7 @@ internal sealed class WeaponAudio(RedlineSettings settings, Action<string> log)
         if (!IsShotgunPump(path) || !settings.WeaponHandling.Value || CombatWorld.Networked)
             return false;
         // The animated pump can fire late. The rack scheduled for this shot already took its place.
-        if (path == PumpShort && settings.RecordedGunshots.Value && !float.IsNegativeInfinity(firedRackAt))
+        if (path == PumpShort && settings.RecordedGunshots.Value && Time.unscaledTime - firedRackAt < 0.60f)
             return true;
         return PlayHandling(path);
     }
@@ -624,16 +625,19 @@ internal sealed class WeaponAudio(RedlineSettings settings, Action<string> log)
     {
         if (outputPrepared)
             return outputGroup.hasHandle() ? outputGroup : group;
-        outputPrepared = true;
+        if (Time.unscaledTime < outputRetryAt)
+            return group;
         var core = RuntimeManager.CoreSystem;
         // Catch the combined shotgun and room signal before the native bus applies its gain.
         if (core.createChannelGroup("REDLINE weapon output", out var output) == RESULT.OK &&
             AddLimiter(output, -6.5f, 8f, 0f, out outputLimiter) && group.addGroup(output) == RESULT.OK)
         {
             outputGroup = output;
+            outputPrepared = true;
             return outputGroup;
         }
         ReleaseOutput(ref output, ref outputLimiter);
+        outputRetryAt = Time.unscaledTime + 2f;
         log("weapon output limiter unavailable");
         return group;
     }

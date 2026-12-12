@@ -45,10 +45,12 @@ def main():
         with ZipFile(pending, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
             archive.write(dll, "Mods/Redline.dll")
             archive.write(skin_map, "UserData/RedlineSkinMap.gz")
-            for file in ("LICENSE", "README.md", "CHANGELOG.md", "UserData/Redline.cfg"):
+            for file in ("LICENSE", "README.md", "CHANGELOG.md"):
                 archive.write(ROOT / file, file)
             audio = ROOT / "UserData/RedlineAudio"
             for directory in (audio, audio / "Gore"):
+                if not directory.exists():
+                    continue
                 for file in sorted(directory.iterdir()):
                     if file.is_file() and file.suffix in {".md", ".wav"}:
                         archive.write(file, file.relative_to(ROOT).as_posix())

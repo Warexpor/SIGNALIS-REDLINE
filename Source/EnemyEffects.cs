@@ -12,7 +12,6 @@ internal sealed partial class EnemyEffects
     private static readonly System.Random cutRandom = new();
 
     private readonly Rig rig;
-    private readonly bool standardReplika;
     private readonly EffectsPhysics physics;
     private readonly SkinMap map;
     private readonly Action<string> log;
@@ -91,7 +90,6 @@ internal sealed partial class EnemyEffects
         RedlineSettings settings, Action<string> log)
     {
         Target = target;
-        standardReplika = IsStandardReplika(target);
         this.physics = physics;
         this.map = map;
         this.elsterBlood = elsterBlood;
@@ -114,13 +112,14 @@ internal sealed partial class EnemyEffects
     public Vector3 ShotCenter => waistSplit?.StompPoint ?? (ragdoll != null ? corpseCenter :
         HasGroundAimPose ? crawlCenter : Target.transform.position + Battlefield.Up * 4f);
     private bool NativeDowned => Target.staggerType is EnemyController.hurtState.critical or EnemyController.hurtState.fire;
-    private bool CanCrawlWithInjury => standardReplika && (missing & InjuryRules.Legs) != 0 && rig.CanCrawl;
+    private bool StandardReplika => IsStandardReplika(Target);
+    private bool CanCrawlWithInjury => StandardReplika && (missing & InjuryRules.Legs) != 0 && rig.CanCrawl;
     public bool IsCrawling => CanCrawlWithInjury && !downed && !NativeDowned && !holdingKnockdownCrawl;
     public bool HasCrawlPose => wasCrawling && IsCrawling;
     public bool HasGroundAimPose => HasCrawlPose || holdingKnockdownCrawl || revivalStage != RevivalStage.None;
     public bool EnteredCrawl => enteredCrawl;
     // Kolibri's shorter torso needs a higher cut to clear the leg seams.
-    private float WaistFraction => standardReplika ? 0.34f : 0.81f;
+    private float WaistFraction => StandardReplika ? 0.34f : 0.81f;
     public static bool IsStandardReplika(EnemyController target) => target.Preset && target.Preset.Type switch
     {
         AnEnemy.AnEnemyType.EULR or AnEnemy.AnEnemyType.STAR or AnEnemy.AnEnemyType.STCR => true,
@@ -182,7 +181,7 @@ internal sealed partial class EnemyEffects
     }
 
     public bool UsesInjuredAttack(bool mayCrawl) =>
-        standardReplika && (missing & (InjuryRules.Arms | InjuryRules.Legs)) != 0 && rig.CanCrawl &&
+        StandardReplika && (missing & (InjuryRules.Arms | InjuryRules.Legs)) != 0 && rig.CanCrawl &&
         InjuryRules.UsesSwipe(missing, WeaponArms, mayCrawl && (missing & InjuryRules.Legs) != 0);
 
     public float SwipeRange(bool mayCrawl) => IsCrawling && mayCrawl ? 4.2f : 5.0f;
@@ -320,7 +319,7 @@ internal sealed partial class EnemyEffects
 
     public void Impact(int shotId, Vector3 direction, Vector3 shotDirection, Vector3? point, ImpactCuts.Ray[] rays, float damage, bool knockdown,
         bool critical, bool finalDeath, bool heavy, bool spread, bool rifle, bool preview, Rig.Snapshot pose, bool mayCut, bool mayRagdoll, bool mayCrawl,
-        float waistChance, BloodEffects blood, float amount, CutSounds sounds, bool proneHit = false, bool pairedLegs = false)
+        float waistChance, BloodEffects blood, float amount, CutSounds sounds, bool proneHit = false, bool pairedLegs = false, float weaponDamage = 0f)
     {
         if (waistSplit != null)
         {
@@ -344,8 +343,9 @@ internal sealed partial class EnemyEffects
         bool humanoid = IsSupported(Target);
         float cutStrength = Mathf.Min(1.4f, strength * RedlineSettings.Factor(settings.CutSensitivity));
         int unavailable = settings.Decapitation.Value ? missing : missing | (1 << (int)Part.Head);
-        bool launch = !proneHit && !crawlKilled && mayRagdoll && humanoid && finalDeath && pose != null
-            && InjuryRules.CanLaunch(heavy, damage, Target.Preset.HP);
+        float launchStrength = InjuryRules.Strength(Mathf.Max(damage, weaponDamage), Target.Preset.HP);
+        bool launch = !proneHit && !crawlKilled && mayRagdoll && humanoid && knockdown && pose != null
+            && InjuryRules.CanLaunch(heavy, finalDeath, damage, weaponDamage, Target.Preset.HP);
         if (!downed && pose != null && (launch || mayCut && shotId > 0))
             rig.Apply(pose);
         Vector3 center = point ?? (rig.Chest ? rig.Chest.position : Target.transform.position + Battlefield.Up * 4.8f);
@@ -440,7 +440,7 @@ internal sealed partial class EnemyEffects
         if (ballistic && !cutLimb)
             sounds.PlayImpact(center, heavy);
 
-        if (cutLimb && !preview && standardReplika && (missing & InjuryRules.Legs) == InjuryRules.Legs && !crawlKilled)
+        if (cutLimb && !preview && StandardReplika && (missing & InjuryRules.Legs) == InjuryRules.Legs && !crawlKilled)
             PrepareCrawlDeath(ragdoll == null ? rig.Capture() : null);
 
         if (crawlKilled && !downed)
@@ -468,7 +468,7 @@ internal sealed partial class EnemyEffects
             downed = knockdown;
             QueuePool(amount * (launch ? 1.8f : critical ? 1.05f : 1.35f));
             if (launch)
-                BeginRagdoll(direction, point, strength, rifle);
+                BeginRagdoll(direction, point, launchStrength, rifle, heavy: heavy);
             else
                 log($"native fall animation retained critical={critical} finalDeath={finalDeath}");
         }
@@ -533,17 +533,34 @@ internal sealed partial class EnemyEffects
         _ => null,
     };
 
-    private static int MagRounds(Items.itemlist ammo) => ammo switch
+    private int MagRounds(Items.itemlist ammo) => ammo switch
     {
-        Items.itemlist.PistolAmmo => 3,
-        Items.itemlist.SmgAmmo => 8,
-        Items.itemlist.ShotgunAmmo => 2,
-        Items.itemlist.RevolverAmmo => 2,
-        Items.itemlist.RifleAmmo => 2,
+        Items.itemlist.PistolAmmo => cutRandom.Next(1, 3),
+        Items.itemlist.SmgAmmo => cutRandom.Next(3, 5),
+        Items.itemlist.ShotgunAmmo => 1,
+        Items.itemlist.RevolverAmmo => 1,
+        Items.itemlist.RifleAmmo => 1,
         Items.itemlist.FlakGunAmmo => 1,
         Items.itemlist.FlareGunAmmo => 1,
         _ => 0,
     };
+
+    private Items.itemlist PickDropAmmo(Items.itemlist preferred)
+    {
+        if (cutRandom.NextDouble() < 0.50)
+            return preferred;
+        double roll = cutRandom.NextDouble();
+        return roll switch
+        {
+            < 0.30 => Items.itemlist.PistolAmmo,
+            < 0.52 => Items.itemlist.SmgAmmo,
+            < 0.70 => Items.itemlist.ShotgunAmmo,
+            < 0.82 => Items.itemlist.RevolverAmmo,
+            < 0.92 => Items.itemlist.RifleAmmo,
+            < 0.97 => Items.itemlist.FlareGunAmmo,
+            _ => Items.itemlist.FlakGunAmmo,
+        };
+    }
 
     public void NoteKillerAmmo(Items.itemlist weapon)
     {
@@ -554,14 +571,24 @@ internal sealed partial class EnemyEffects
 
     private void TryDropMag()
     {
-        if (!settings.MagCaches.Value || magLooted || killerAmmo is not Items.itemlist ammo || MagRounds(ammo) <= 0)
+        if (!settings.MagCaches.Value || magLooted || killerAmmo is not Items.itemlist preferred)
+            return;
+        magLooted = true;
+        if (cutRandom.NextDouble() >= 0.45)
+        {
+            log($"mag cache skipped roll preferred={preferred}");
+            return;
+        }
+        var ammo = PickDropAmmo(preferred);
+        int rounds = MagRounds(ammo);
+        if (rounds <= 0)
             return;
         try
         {
             Vector3 spot = Target.stompInter && Target.stompInter.gameObject.activeInHierarchy
                 ? Target.stompInter.transform.position : Target.transform.position;
             float ground = Battlefield.FloorBelow(spot, floor);
-            magLooted = MagCaches.TrySpawn(ammo, MagRounds(ammo), Battlefield.AtHeight(spot, ground + 0.08f),
+            MagCaches.TrySpawn(ammo, rounds, Battlefield.AtHeight(spot, ground + 0.08f),
                 Target.transform.parent, log);
         }
         catch (Exception ex) { log($"mag cache failed ammo={ammo}: {ex}"); }
@@ -692,7 +719,8 @@ internal sealed partial class EnemyEffects
             animator.ResetTrigger(Target.anim_Fall);
             animator.SetBool(Target.anim_Critical, false);
         }
-        HoldNativeAnimation();
+        if (crawlDeathPose != null)
+            HoldNativeAnimation();
         log($"crawl death permanent missing=0x{missing:X} crawled={enteredCrawl}");
     }
 
@@ -756,6 +784,7 @@ internal sealed partial class EnemyEffects
             unlocatedDamage = 0;
             downed = false;
             magLooted = false;
+            killerAmmo = null;
             poolScale = 0;
         }
         PrepareKnockdownCrawl(alive, mayCrawl, position);
@@ -980,13 +1009,13 @@ internal sealed partial class EnemyEffects
         }
     }
 
-    private void BeginRagdoll(Vector3 direction, Vector3? point, float strength, bool rifle, bool stomp = false, bool collapse = false)
+    private void BeginRagdoll(Vector3 direction, Vector3? point, float strength, bool rifle, bool stomp = false, bool collapse = false, bool heavy = true)
     {
         visiblePose = null;
         try
         {
             ragdoll = BodyRagdoll.Start(rig, physics, direction, point, Target.transform.forward, floor, missing,
-                strength, rifle, stomp, log, collapse);
+                strength, rifle, stomp, log, collapse, heavy);
             if (ragdoll == null)
             {
                 log($"ragdoll declined rig={rig.CanRagdoll}");
@@ -1035,6 +1064,8 @@ internal sealed partial class EnemyEffects
             }
             ForceAnimation();
             HoldNativeAnimation();
+            if (animator)
+                animator.ResetTrigger(Target.anim_Fall);
             corpseBakedAtRest = false;
             nextPhysicsLog = 0;
             CaptureDownedAnchors();
@@ -1403,6 +1434,7 @@ internal sealed partial class EnemyEffects
     private void EndRagdoll()
     {
         ClearWaistSplit();
+        crawlDeathPose = null;
         if (ragdoll != null) log($"corpse renderer released surfaces={corpseSkins.Count}");
         ragdoll?.Dispose();
         ragdoll = null;

@@ -24,6 +24,7 @@ public sealed partial class RedlineMod
             typeof(int), typeof(Vector2));
         Hook(typeof(PlayerState), nameof(PlayerState.healElster), null, nameof(PlayerRepaired));
         Hook(typeof(SaveManager), nameof(SaveManager.Load), null, nameof(CombatSaveLoaded));
+        Hook(typeof(EnemyManager), nameof(EnemyManager.Enter), null, nameof(RoomEntered), null, typeof(Room));
         Hook(typeof(ThirdPersonCharacter), nameof(ThirdPersonCharacter.Move), nameof(InjuredMove), null, null, typeof(Vector3));
         Hook(typeof(ThirdPersonCharacter), nameof(ThirdPersonCharacter.MoveTank), nameof(InjuredTank), null, null,
             typeof(float), typeof(float));
@@ -65,11 +66,19 @@ public sealed partial class RedlineMod
 
     private static void CombatSaveLoaded()
     {
+        try { CombatWorld.RefreshBossNests(); }
+        catch (Exception ex) { active.WarnOnce("boss nests on load", ex); }
         active.arianeFlash?.Reset();
         active.elsterInjuries.SceneChanged(reset: true);
         // Rooms and their enemies may survive a native reload. Their own Load handlers restore their save state.
         active.combatEncounters.SceneChanged();
         active.weaponAudio.ClearRoom();
+    }
+
+    private static void RoomEntered(Room __0)
+    {
+        try { active.combatEncounters?.RoomEntered(__0); }
+        catch (Exception ex) { active.WarnOnce("reinforcement room entry", ex); }
     }
 
     private static bool InjuredPlayer(ThirdPersonCharacter character) =>

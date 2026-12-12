@@ -142,7 +142,14 @@ internal sealed class Rig
         if (!CanRagdoll)
             return null;
         if (ragdollBones == null)
-            ragdollBones = Hips.GetComponentsInChildren<Transform>(true);
+        {
+            var all = Hips.GetComponentsInChildren<Transform>(true);
+            var filtered = new List<Transform>(all.Length);
+            foreach (var bone in all)
+                if (!IsRedlineDisplay(bone))
+                    filtered.Add(bone);
+            ragdollBones = filtered.ToArray();
+        }
         var bones = reuse?.Bones ?? new Pose[ragdollBones.Length];
         for (int i = 0; i < bones.Length; i++)
         {
@@ -151,6 +158,18 @@ internal sealed class Rig
                 bones[i] = new Pose(bone, bone.localPosition, bone.localRotation);
         }
         return new Snapshot(bones, Hips.position, Hips.rotation);
+    }
+
+    private bool IsRedlineDisplay(Transform bone)
+    {
+        for (var current = bone; current; current = current.parent)
+        {
+            if (current.name.StartsWith("REDLINE", StringComparison.Ordinal))
+                return true;
+            if (current == Hips)
+                break;
+        }
+        return false;
     }
 
     public void Apply(Snapshot snapshot)

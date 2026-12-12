@@ -7,7 +7,7 @@ namespace Redline;
 
 internal sealed class GunshotAcoustics
 {
-    private const float ProbeRange = 30f;
+    private const float ProbeRange = 48f;
     private const float Diagonal = 0.70710678f;
     private static readonly Vector3[] directions =
     {
@@ -24,6 +24,21 @@ internal sealed class GunshotAcoustics
     private Vector3 sampledRight;
     private float sampleUntil;
     private ShotRoomResponse response;
+    private static Camera fallbackCamera;
+    private static int fallbackCameraFrame = -1;
+
+    private static Camera ActiveCamera()
+    {
+        var camera = PlayerState.cameraActive;
+        if (camera)
+            return camera;
+        if (fallbackCameraFrame != Time.frameCount)
+        {
+            fallbackCameraFrame = Time.frameCount;
+            fallbackCamera = Camera.main;
+        }
+        return fallbackCamera;
+    }
 
     public void PlayPressure(RoomCue cue, ChannelGroup output, Action<string> log)
     {
@@ -36,14 +51,13 @@ internal sealed class GunshotAcoustics
 
     public void Play(RoomCue cue, ChannelGroup output, Vector3 origin, bool handling, Action<string> log)
     {
-        if (cue.Volume <= 0 || !PlayerState.currentRoom)
+        if (cue.Volume <= 0)
             return;
         var core = RuntimeManager.CoreSystem;
         if (!ReadClockRate(core))
             return;
 
-        var camera = PlayerState.cameraActive;
-        if (!camera) camera = Camera.main;
+        var camera = ActiveCamera();
         Vector3 screenRight = camera ? Battlefield.OnPlane(camera.transform.right).normalized : Vector3.right;
         var current = PlayerState.currentRoom;
         if (sampledRoom != current || Time.unscaledTime >= sampleUntil ||
@@ -60,11 +74,9 @@ internal sealed class GunshotAcoustics
                     response.AddWall(hit.distance, Vector3.Dot(direction, screenRight));
         }
         var room = response;
-        if (room.Walls == 0)
-            return;
 
         int returned = 0;
-        if (early.Ready(core, output, log, cutoff: 4900))
+        if (room.Walls > 0 && early.Ready(core, output, log, cutoff: 4900))
         {
             var reflection = handling ? cue : LimitReport(cue, 120);
             if (handling)
@@ -98,7 +110,7 @@ internal sealed class GunshotAcoustics
                 wet = Send(core, reverb.Group, handling ? cue : LimitReport(cue, 290),
                     handling ? room.HandlingReverbGain : room.ReverbGain, 0f, 0f, log);
         }
-        log($"{(handling ? "handling" : "gunshot")} room={current.roomName} walls={room.Walls} mean={room.MeanDistance:F1} " +
+        log($"{(handling ? "handling" : "gunshot")} room={(current ? current.roomName : "(open)")} walls={room.Walls} mean={room.MeanDistance:F1} " +
             $"leftMs={room.Left.Delay * 1000:F0} rightMs={room.Right.Delay * 1000:F0} " +
             $"echoMs={(handling ? 0 : room.EchoDelay * 1000):F0} secondMs={(handling ? 0 : room.SecondBounceDelay * 1000):F0} " +
             $"taps={returned} reverb={(wet ? profile : -1)} level={cue.Volume:F2}");
@@ -163,13 +175,14 @@ internal sealed class GunshotAcoustics
     {
         public ChannelGroup Group;
         private DSP effect;
-        private bool attempted;
+        private float nextAttempt;
 
         public bool Ready(FMOD.System core, ChannelGroup parent, Action<string> log, int cutoff = 0, int reverbProfile = -1)
         {
-            if (attempted)
-                return Group.hasHandle();
-            attempted = true;
+            if (Group.hasHandle())
+                return true;
+            if (Time.unscaledTime < nextAttempt)
+                return false;
             var type = cutoff > 0 ? DSP_TYPE.LOWPASS_SIMPLE : DSP_TYPE.SFXREVERB;
             if (core.createChannelGroup(name, out Group) != RESULT.OK ||
                 parent.addGroup(Group) != RESULT.OK ||
@@ -179,6 +192,7 @@ internal sealed class GunshotAcoustics
                 Group.addDSP(0, effect) != RESULT.OK)
             {
                 Dispose();
+                nextAttempt = Time.unscaledTime + 2f;
                 log($"weapon room return unavailable cutoff={cutoff} reverb={reverbProfile}");
                 return false;
             }
@@ -210,7 +224,7 @@ internal sealed class GunshotAcoustics
             if (effect.hasHandle())
                 effect.reset();
             if (!Group.hasHandle())
-                attempted = false;
+                nextAttempt = 0f;
         }
 
         public void Dispose()
@@ -254,9 +268,9 @@ internal struct ShotRoomResponse
     public float EchoGain => 0.43f / (1f + 0.017f * Farthest.Distance);
     public float SecondBounceDelay => Walls < 3 ? 0 : EchoDelay + 0.068f + 0.0014f * MeanDistance;
     public float SecondBounceGain => 0.28f / (1f + 0.023f * Farthest.Distance);
-    public float ReverbGain => 0.53f + 0.066f * Walls;
-    public float HandlingReverbGain => 0.35f + 0.053f * Walls;
-    public int ReverbProfile => Walls < 3 ? -1 : MeanDistance < 6.5f ? 0 : MeanDistance < 13f ? 1 : 2;
+    public float ReverbGain => Walls < 3 ? 0.44f + 0.06f * Walls : 0.53f + 0.066f * Walls;
+    public float HandlingReverbGain => Walls < 3 ? 0.24f + 0.05f * Walls : 0.35f + 0.053f * Walls;
+    public int ReverbProfile => Walls < 3 ? 2 : MeanDistance < 6.5f ? 0 : MeanDistance < 13f ? 1 : 2;
 
     public void AddWall(float distance, float horizontal)
     {

@@ -612,6 +612,8 @@ internal sealed class SkinCut
         MeshArrays.Write(directions, normals);
         fragment.vertices = skinned;
         fragment.normals = normals;
+        if (skinned.Length > ushort.MaxValue)
+            fragment.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         var triangles = Filter(parts);
         ApplyTriangles(fragment, triangles);
         if (!effectsPass)

@@ -11,8 +11,8 @@ Covers EULR, STAR, ARAR and STCR, plus waist-split and decapitation finishes on 
 - **Corpse revival.** Revival blends from the resting pose and reachable severed parts drag back into place, unless **Reassemble on revival** is off.
 - **Weapon audio.** Recorded firing takes with rotation, a low thump under each report, wall-timed reflections and room reverb. Reload and handling sounds play from WAVs you add yourself (see below), otherwise stock cues play.
 - **World blood.** Directional spray, spreading pools and wall splatter. Floor and wall stains blend with the scene as it is lit each frame, including moving character shadows. Stains survive revisits within a session and clear at the main menu.
-- **Elster injuries and stains.** Heavy damage can damage her leg actuator, causing a limp and slower movement. Repair items restore the leg at 40 HP. Nearby gore or taking a hit can stain her suit, and healing clears the stains.
-- **Mag caches.** A final kill or finishing stomp can drop a few rounds at the corpse for the gun that put it down. Caches use the game’s item catalog and are on by default. Toggle them under **F9 → Combat**.
+- **Elster injuries and stains.** Heavy damage can damage her leg actuator, causing a limp and slower movement, or sever her left arm. Repair items restore the leg at 40 HP; at 60 HP, staying close to the severed arm pulls it back and reattaches it (or restores it directly if the limb is no longer in the level). Nearby gore or taking a hit can stain her suit, and healing clears the stains.
+- **Mag caches.** Eligible final kills and finishing stomps have a chance to drop a small cache of ammo at the corpse (half-scale amounts, mixing the weapon's caliber with random calibers). Caches use the game’s item catalog and are on by default. Toggle them under **F9 → Combat**.
 - **Ariane flash.** Hits that drop Elster to 1–15 HP can queue a brief portrait flash. The images cache automatically from your game files on first launch, so there is nothing to set up. Toggle under **F9 → Combat**, preview with F1.
 - **Panel and test keys.** F9 opens settings at the title, in gameplay or in the pause menu. Under **System**, opt in to **F8 cut preview** or **F10 revival test**. F10 can revive a standard Replika in the room, including a permanent kill.
 
@@ -22,9 +22,9 @@ Windows Steam build `20243420` of SIGNALIS with [MelonLoader 0.5.7 x64](https://
 
 ## Install
 
-Extract the release ZIP straight into the folder containing `SIGNALIS.exe` so `Mods` and `UserData` merge. That gives you `Mods/Redline.dll`, `UserData/RedlineSkinMap.gz`, `UserData/Redline.cfg` and `UserData/RedlineAudio`.
+Extract the release ZIP straight into the folder containing `SIGNALIS.exe` so `Mods` and `UserData` merge. That gives you `Mods/Redline.dll`, `UserData/RedlineSkinMap.gz` and `UserData/RedlineAudio`. MelonLoader creates `UserData/Redline.cfg` with defaults on first launch.
 
-To update, extract the newer ZIP the same way but keep your existing `UserData/Redline.cfg`. To uninstall, delete `Mods/Redline.dll`. Saves are untouched. Deleting `UserData/Redline.cfg`, `UserData/RedlineSkinMap.gz`, `UserData/RedlineAudio` and `UserData/RedlineAriane` removes all leftovers.
+To update, extract the newer ZIP the same way; your existing `UserData/Redline.cfg` is preserved. To uninstall, delete `Mods/Redline.dll`. Saves are untouched. Deleting `UserData/Redline.cfg`, `UserData/RedlineSkinMap.gz`, `UserData/RedlineAudio` and `UserData/RedlineAriane` removes all leftovers.
 
 ## Configuration
 
@@ -45,7 +45,6 @@ Optional handling recordings go under `UserData/RedlineAudio`. Enable **Weapon h
 ## Known issues
 
 - **Reinforcements are experimental and default off.** Spawning depends on the room, eligible enemies and navigation. The verbose log records the room and spawn decision.
-- **Elster’s arm tear is disabled.** The leg injury remains available.
 - **Scripted revives.** MNHR, KNCR and ADLR keep stock combat and death. The ARARs linked to the Mynah and Falke fights also keep native combat so the bosses can revive them. The overkill bypass skips enemies with a queued respawn.
 
 ## In-game checks
@@ -72,7 +71,7 @@ For a custom Steam library, pass the directory containing `SIGNALIS.exe`.
 python scripts/package.py --game-dir "D:\SteamLibrary\steamapps\common\SIGNALIS"
 ```
 
-The script writes `dist/REDLINE-<version>.zip` with the DLL, skin map, recorded shots and gore sounds, default config, README, changelog and license. For a DLL-only compile against the default Steam install, run `dotnet build Source/Redline.csproj -c Release`.
+The script writes `dist/REDLINE-<version>.zip` with the DLL, skin map, recorded shots and gore sounds, README, changelog and license. For a DLL-only compile against the default Steam install, run `dotnet build Source/Redline.csproj -c Release`.
 
 ## Source layout
 

@@ -153,5 +153,9 @@ internal sealed class CutSounds(RedlineSettings settings, Func<ChannelGroup> out
                     sound.release();
             takes.Clear();
         }
+        Array.Clear(scanned, 0, scanned.Length);
+        for (int i = 0; i < lastTake.Length; i++)
+            lastTake[i] = -1;
+        warmIndex = 0;
     }
 }

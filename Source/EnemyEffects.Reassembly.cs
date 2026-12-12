@@ -91,18 +91,22 @@ internal sealed partial class EnemyEffects
             return false;
         ObserveCorpse();
         var nativeCorpse = ragdoll == null && waistSplit == null && crawlDeathPose == null ? rig.Capture() : null;
+        bool wasPermadeath = Target.permadeath;
+        Target.permadeath = false;
         ForcingCorpseRevival = true;
         try { Target.ResetEnemy(); }
         finally { ForcingCorpseRevival = false; }
         if (IsCorpse(Target) || Target.hitbox.HP <= 0)
+        {
+            Target.permadeath = wasPermadeath;
             return false;
+        }
 
         // The debug reset overrides terminal deaths only for the selected corpse.
         fatalCut = MajorCut.None;
         crawlKilled = enteredCrawl = false;
         forcedRevivalPose = nativeCorpse;
         downed = true; // Release the corpse pose and ragdoll through the normal revival tick.
-        Target.permadeath = false;
         Target.StopAllCoroutines();
         Target.animator.ResetTrigger(Target.anim_Fall);
         Target.animator.ResetTrigger(Target.anim_LoadDead);

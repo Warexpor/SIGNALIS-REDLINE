@@ -244,10 +244,13 @@ internal sealed class ArianeFlash : IDisposable
         }
         ClearPreview();
 
-        if (terminalFlash && automaticFrame == null)
-            StartAutomatic("terminal_hit");
-        else if (Time.time >= fallbackAt)
-            StartAutomatic("hit_delay");
+        if (playing)
+        {
+            if (terminalFlash && automaticFrame == null)
+                StartAutomatic("terminal_hit");
+            else if (Time.time >= fallbackAt)
+                StartAutomatic("hit_delay");
+        }
 
         float elapsed = now - startedAt;
         if (elapsed >= Duration)
@@ -347,7 +350,12 @@ internal sealed class ArianeFlash : IDisposable
         rising = false;
     }
 
-    public void Dispose() => ReleaseOverlay();
+    public void Dispose()
+    {
+        ReleaseOverlay();
+        foreach (var frame in frames)
+            frame.Release();
+    }
 
     private void ReleaseOverlay()
     {
@@ -359,14 +367,12 @@ internal sealed class ArianeFlash : IDisposable
         overlayVisible = false;
         if (oldOverlay)
             UnityEngine.Object.Destroy(oldOverlay);
-        foreach (var frame in frames)
-            frame.Release();
     }
 
     private sealed class Frame(string path)
     {
         public readonly string Name = Path.GetFileNameWithoutExtension(path);
-        private readonly byte[] image = File.ReadAllBytes(path);
+        private byte[] image = File.ReadAllBytes(path);
         public Texture2D Texture { get; private set; }
 
         public Texture2D GetTexture()
@@ -384,6 +390,7 @@ internal sealed class ArianeFlash : IDisposable
             {
                 if (!ImageConversion.LoadImage(Texture, image, true))
                     throw new InvalidDataException($"Could not decode {Name}.png.");
+                image = null;
                 return Texture;
             }
             catch

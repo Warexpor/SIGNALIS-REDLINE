@@ -7,31 +7,51 @@ namespace Redline;
 
 internal sealed class ClothingBlood
 {
-    private readonly Drop[] drops = new Drop[12];
+    private readonly Drop[] drops = new Drop[28];
+    private readonly UV sprayMin;
+    private readonly UV sprayMax;
+    private readonly float sprayCenterX;
+    private readonly float sprayCenterY;
+    private readonly float sprayRadiusX;
+    private readonly float sprayRadiusY;
+    private readonly int noiseSeed;
     private readonly float opacity;
     private readonly Action<string> log;
 
     public ClothingBlood(Action<string> log, Random random, float height, float strength, bool stomp)
     {
         this.log = log;
-        float scale = 0.60f + 0.32f * strength;
-        opacity = 0.30f + 0.34f * strength;
-        float center = Between(-0.50f, 0.50f);
-        height += Between(-0.45f, 0.45f);
+        float scale = 0.65f + 0.35f * strength;
+        opacity = 0.34f + 0.36f * strength;
+        noiseSeed = random.Next();
+        sprayCenterX = Between(-0.75f, 0.75f);
+        sprayCenterY = height + Between(-0.55f, 0.55f);
+        sprayRadiusX = (stomp ? 1.85f : 2.15f) * (0.82f + 0.25f * strength);
+        sprayRadiusY = (stomp ? 1.95f : 2.45f) * (0.82f + 0.25f * strength);
+        float baseSlant = Between(-0.48f, 0.48f);
+
+        UV min = new UV(sprayCenterX - sprayRadiusX, sprayCenterY - sprayRadiusY);
+        UV max = new UV(sprayCenterX + sprayRadiusX, sprayCenterY + sprayRadiusY);
         for (int i = 0; i < drops.Length; i++)
         {
-            bool broad = i < 3;
-            float x = center + Between(-1.60f, 1.60f) * (i == 0 ? 0.3f : 1f);
-            float y = height + Between(stomp ? -1.60f : -2.00f, stomp ? 1.20f : 2.00f) * (i == 0 ? 0.3f : 1f);
-            float size = (broad ? Between(0.36f, 0.68f) : Between(0.09f, 0.25f)) * scale;
-            float length = size * Between(1.18f, 1.90f);
-            float slant = Between(-0.42f, 0.42f);
+            bool cluster = i < 6;
+            float spread = cluster ? 0.72f : 1.0f;
+            float x = sprayCenterX + Between(-sprayRadiusX, sprayRadiusX) * spread;
+            float y = sprayCenterY + Between(-sprayRadiusY, sprayRadiusY) * spread;
+            float size = (cluster ? Between(0.11f, 0.21f) : Between(0.035f, 0.105f)) * scale;
+            float length = size * Between(1.15f, 2.35f);
+            float slant = baseSlant + Between(-0.28f, 0.28f);
             float span = size * (float)Math.Sqrt(1f + slant * slant) + 0.00001f;
-            drops[i] = new Drop(x, y, size, length, slant, random.Next(),
-                new UV(x - span, y - length - 0.00001f), new UV(x + span, y + length + 0.00001f));
+            var dMin = new UV(x - span, y - length - 0.00001f);
+            var dMax = new UV(x + span, y + length + 0.00001f);
+            drops[i] = new Drop(x, y, size, length, slant, random.Next(), dMin, dMax);
+            min = UV.Min(min, dMin);
+            max = UV.Max(max, dMax);
         }
+        sprayMin = min;
+        sprayMax = max;
 
-        float Between(float min, float max) => min + (max - min) * (float)random.NextDouble();
+        float Between(float minVal, float maxVal) => minVal + (maxVal - minVal) * (float)random.NextDouble();
     }
 
     public static float Reach(float distance, bool heavy)
@@ -67,12 +87,12 @@ internal sealed class ClothingBlood
             int a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
             var low = UV.Min(positions[a], UV.Min(positions[b], positions[c]));
             var high = UV.Max(positions[a], UV.Max(positions[b], positions[c]));
+            if (sprayMin.X > high.X || sprayMax.X < low.X || sprayMin.Y > high.Y || sprayMax.Y < low.Y)
+                continue;
             int count = 0;
             foreach (var drop in drops)
                 if (drop.Min.X <= high.X && drop.Max.X >= low.X && drop.Min.Y <= high.Y && drop.Max.Y >= low.Y)
                     candidates[count++] = drop;
-            if (count == 0)
-                continue;
 
             var normal = Point.Cross(vertices[b] - vertices[a], vertices[c] - vertices[a]);
             float length = normal.LengthSquared();
@@ -83,8 +103,8 @@ internal sealed class ClothingBlood
             // Wrap the spray around the body: the facing side stains strongest,
             // the far side still soaks through instead of staying clean.
             float align = Point.Dot(normal, toward) / (float)Math.Sqrt(length);
-            float facing = align >= 0 ? 0.38f + 0.62f * Math.Min(1f, align)
-                : 0.30f + 0.25f * Math.Min(1f, -align);
+            float facing = align >= 0 ? 0.28f + 0.72f * Math.Min(1f, align)
+                : 0.14f + 0.18f * Math.Min(1f, -align);
             UV origin = uv[a];
             UV u = uv[b] - origin;
             UV v = uv[c] - origin;
@@ -148,24 +168,70 @@ internal sealed class ClothingBlood
         return new List<Ink>();
     }
 
-    private static float At(UV point, Drop[] candidates, int count)
+    private float At(UV point, Drop[] candidates, int count)
     {
         float ink = 0;
+        float nCoarse = ValueNoise(point.X * 5.2f, point.Y * 5.2f, noiseSeed);
+        float nFine = ValueNoise(point.X * 15.5f, point.Y * 15.5f, noiseSeed ^ 0x517CC1B7);
+
         for (int i = 0; i < count; i++)
         {
             var drop = candidates[i];
             float y = (point.Y - drop.Y) / drop.Height;
-            if (Math.Abs(y) > 1)
+            if (Math.Abs(y) > 1f)
                 continue;
             float x = (point.X - drop.X) / drop.Width + drop.Slant * y;
             float radius = x * x + y * y;
             if (radius >= 1f)
                 continue;
-            int grain = unchecked((int)(point.X * 34f) * 73856093 ^ (int)(point.Y * 34f) * 19349663 ^ drop.Seed);
-            float edge = 0.64f + ((grain ^ (grain >> 11)) & 31) * 0.008f;
-            ink = Math.Max(ink, 1f - Smooth((radius - edge) * 6.2f));
+            float dropNoise = ValueNoise(point.X * 11.5f, point.Y * 11.5f, drop.Seed);
+            float warp = (dropNoise - 0.5f) * 0.52f + (nFine - 0.5f) * 0.28f;
+            float rim = 1f - Smooth((radius + warp - 0.48f) * 3.4f);
+            float interior = 0.28f + 0.72f * Smooth((dropNoise * 0.6f + nFine * 0.4f - 0.22f) * 1.65f);
+            ink = Math.Max(ink, rim * interior);
+        }
+
+        // Fine mist and micro-speckle field across the directional spray cone.
+        float ex = (point.X - sprayCenterX) / sprayRadiusX;
+        float ey = (point.Y - sprayCenterY) / sprayRadiusY;
+        float envDist = ex * ex + ey * ey;
+        if (envDist < 1f)
+        {
+            float envelope = 1f - Smooth((envDist - 0.15f) / 0.85f);
+            float nMicro = ValueNoise(point.X * 29f, point.Y * 29f, noiseSeed ^ 0x2F6E2B1);
+            float speckle = nCoarse * 0.40f + nFine * 0.35f + nMicro * 0.25f;
+            float threshold = 0.76f - 0.14f * envelope;
+            if (speckle > threshold)
+            {
+                float mist = Smooth((speckle - threshold) / 0.16f) * (0.45f + 0.55f * envelope);
+                ink = Math.Max(ink, mist * 0.78f);
+            }
         }
         return ink;
+    }
+
+    private static float ValueNoise(float x, float y, int seed)
+    {
+        int xi = (int)Math.Floor(x);
+        int yi = (int)Math.Floor(y);
+        float fx = x - xi;
+        float fy = y - yi;
+        fx = fx * fx * (3f - 2f * fx);
+        fy = fy * fy * (3f - 2f * fy);
+        float v00 = Hash01(xi, yi, seed);
+        float v10 = Hash01(xi + 1, yi, seed);
+        float v01 = Hash01(xi, yi + 1, seed);
+        float v11 = Hash01(xi + 1, yi + 1, seed);
+        float a = v00 + (v10 - v00) * fx;
+        float b = v01 + (v11 - v01) * fx;
+        return a + (b - a) * fy;
+    }
+
+    private static float Hash01(int x, int y, int seed)
+    {
+        uint h = unchecked((uint)(x * 374761393 + y * 668265263 ^ seed * 1442695041));
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return ((h ^ (h >> 16)) & 0xFFFFu) * (1f / 65535f);
     }
 
     private static float Smooth(float value)

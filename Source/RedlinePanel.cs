@@ -54,7 +54,7 @@ internal sealed class RedlinePanel
             {
                 Slider("Reinforcements", "Adds enemies to eligible rooms on first entry.", settings.ReinforcementRate, maximum: 1f, suffix: "%"),
                 Switch("Mag caches", "Let eligible final kills and finishing stomps drop ammo.", settings.MagCaches),
-                Switch("Elster injuries", "Heavy leg hits can damage Elster's leg actuator. Arm tear is disabled for now.", settings.ElsterTrauma),
+                Switch("Elster injuries", "Heavy hits can damage Elster's leg actuator or sever her left arm. Heal to 60+ HP and stay close to the severed arm to reattach it.", settings.ElsterTrauma),
                 Switch("Ariane flash", "Show Ariane flashes on low-health hits and allow the F1 preview.", settings.ArianeFlash)
             }),
             new Section("Audio", new[]

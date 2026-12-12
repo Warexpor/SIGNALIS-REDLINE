@@ -252,9 +252,9 @@ internal sealed class EffectsPhysics(RedlineSettings settings, Action<string> lo
 
 internal readonly record struct RagdollTuning(bool Extreme, float Throw, float Lift, float Spin)
 {
-    public float Push(float speed) => Mathf.Min(Extreme ? 30f : 22f, Throw * speed * (Extreme ? 1.42f : 1f));
-    public float VerticalSpeed(float speed) => Mathf.Clamp(speed * Lift, -2.5f, Extreme ? 6f : 4f);
-    public Vector3 AngularSpeed(Vector3 velocity) => Vector3.ClampMagnitude(velocity * Spin, Extreme ? 3.1f : 1.8f);
+    public float Push(float speed) => Mathf.Min(Extreme ? 38f : 26f, Throw * speed * (Extreme ? 1.42f : 1f));
+    public float VerticalSpeed(float speed) => Mathf.Clamp(speed * Lift, -2.5f, Extreme ? 17f : 11f);
+    public Vector3 AngularSpeed(Vector3 velocity) => Vector3.ClampMagnitude(velocity * Spin, Extreme ? 3.8f : 2.4f);
 }
 
 internal sealed class DetachedLimb(EffectsPhysics physics, GameObject body, GameObject visual, BoxCollider floor,
@@ -549,12 +549,12 @@ internal sealed class BodyRagdoll
     private bool simulating = true;
 
     public static BodyRagdoll Start(Rig rig, EffectsPhysics physics, Vector3 hit, Vector3? point, Vector3 facing,
-        float ground, int missing, float strength, bool rifle, bool stomp, Action<string> log, bool collapse = false)
+        float ground, int missing, float strength, bool rifle, bool stomp, Action<string> log, bool collapse = false, bool heavy = true)
         => running >= 8 || !rig.CanRagdoll ? null
-            : new BodyRagdoll(rig, physics, hit, point, facing, ground, missing, strength, rifle, stomp, log, collapse);
+            : new BodyRagdoll(rig, physics, hit, point, facing, ground, missing, strength, rifle, stomp, log, collapse, heavy);
 
     private BodyRagdoll(Rig rig, EffectsPhysics physics, Vector3 hit, Vector3? point, Vector3 facing,
-        float floor, int missing, float strength, bool rifle, bool stomp, Action<string> log, bool collapse)
+        float floor, int missing, float strength, bool rifle, bool stomp, Action<string> log, bool collapse, bool heavy)
     {
         this.physics = physics;
         this.log = log;
@@ -619,17 +619,19 @@ internal sealed class BodyRagdoll
             float height = Mathf.Max(0, Battlefield.Height(hips.Body.worldCenterOfMass) - floor);
             float upright = Mathf.Clamp01((height - 1.4f) / 2.8f);
             Vector3 direction = hit.sqrMagnitude > 0.01f ? hit.normalized : -forward;
-            float energy = Mathf.Clamp01((strength - 0.54f) / 0.86f);
-            float push = tuning.Push(collapse ? 0.60f : stomp ? 1.05f : InjuryRules.LaunchPush(strength, upright, rifle));
-            float lift = collapse ? -0.45f : stomp ? -0.84f : Mathf.Lerp(0.15f, 0.55f + energy * 0.65f, upright);
+            float energy = Mathf.Clamp01((strength - 0.25f) / 0.85f);
+            float push = tuning.Push(collapse ? 0.60f : stomp ? 1.05f : InjuryRules.LaunchPush(strength, upright, heavy, rifle));
+            float lift = collapse ? -0.45f : stomp ? -0.84f
+                : heavy ? Mathf.Lerp(1.2f, 4.8f + energy * 3.6f, upright)
+                : Mathf.Lerp(0.2f, 1.4f + energy * 1.1f, upright);
             var lever = Vector3.ClampMagnitude((point ?? rig.Chest.position) - center, 2.1f);
             var tumble = Vector3.Cross(Battlefield.Up, direction);
-            var spin = Vector3.Cross(lever, direction) * 0.20f + tumble * (stomp || collapse ? 0 : upright * (0.60f + energy * 0.28f));
-            spin = Vector3.ClampMagnitude(spin, collapse ? 0.20f : stomp ? 0.32f : Mathf.Lerp(0.45f, 1.25f, upright));
+            var spin = Vector3.Cross(lever, direction) * 0.28f + tumble * (stomp || collapse ? 0 : upright * ((heavy ? 1.15f : 0.65f) + energy * 0.45f));
+            spin = Vector3.ClampMagnitude(spin, collapse ? 0.20f : stomp ? 0.32f : Mathf.Lerp(0.65f, heavy ? 2.15f : 1.15f, upright));
             if (tuning.Extreme)
             {
-                lift = lift * 2.3f + upright * 0.45f;
-                spin = spin * 1.42f + tumble * (0.40f * upright);
+                lift = lift * 1.65f + upright * 1.2f;
+                spin = spin * 1.45f + tumble * (0.55f * upright);
             }
             lift = tuning.VerticalSpeed(lift);
             spin = tuning.AngularSpeed(spin);
@@ -747,7 +749,8 @@ internal sealed class BodyRagdoll
     public bool Landed { get; private set; }
     public bool IsSimulating => simulating;
     public Rig.Snapshot Snapshot => startPose;
-    private Vector3 HipsPosition => simulating ? links[0].Body.position : settled[0].Position;
+    private Vector3 HipsPosition => simulating ? links[0].Body.position
+        : settled != null ? settled[0].Position : startPose.HipsPosition;
     public Vector3 PlanarTravel => Battlefield.OnPlane(HipsPosition - startPose.HipsPosition);
     public string Diagnostics => $"links={links.Count} floor={floorHeight:F3} hips={Battlefield.Format(HipsPosition)} landed={Landed} quiet={quietTime:F3}";
 
@@ -897,6 +900,8 @@ internal sealed class BodyRagdoll
 
     public void Pose()
     {
+        if (!simulating && settled == null)
+            return;
         for (int i = 0; i < links.Count; i++)
         {
             var link = links[i];
@@ -923,7 +928,7 @@ internal sealed class BodyRagdoll
                 continue;
             if (simulating)
                 physics.Remove(link.Body);
-            else
+            else if (settled != null)
                 Array.Copy(settled, i + 1, settled, i, kept - i - 1);
             links.RemoveAt(i);
             kept--;

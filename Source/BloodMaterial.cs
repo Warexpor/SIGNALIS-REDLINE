@@ -6,7 +6,12 @@ internal static class BloodMaterial
 {
     private const int Tones = 32;
     private const string SpriteShader = "Sprites/Default";
-    private const string MultiplyShader = "Legacy Shaders/Particles/Multiply";
+    private static readonly string[] MultiplyShaders =
+    [
+        "Legacy Shaders/Particles/Multiply",
+        "Mobile/Particles/Multiply",
+        "Easy Decal/Unlit/ED Multiply"
+    ];
     // The floor already contains its real-time shadows when the transparent queue starts.
     private const int DecalQueue = (int)UnityEngine.Rendering.RenderQueue.GeometryLast + 1;
     private static Texture2D palette;
@@ -46,13 +51,27 @@ internal static class BloodMaterial
 
     public static Material CreateDecals(out bool shaderFog)
     {
-        var shader = Shader.Find(MultiplyShader);
-        shaderFog = shader && shader.isSupported;
-        if (!shaderFog)
-            shader = Shader.Find("Sprites/Multiply");
+        var shader = FindMultiplyShader();
+        shaderFog = shader && shader.isSupported && shader.name != "Easy Decal/Unlit/ED Multiply";
         return shader && shader.isSupported
             ? new Material(shader) { name = "REDLINE Blood Decals", mainTexture = SurfaceAtlas(), renderQueue = DecalQueue }
             : null;
+    }
+
+    private static Shader FindMultiplyShader()
+    {
+        foreach (string name in MultiplyShaders)
+        {
+            var shader = Shader.Find(name);
+            if (shader && shader.isSupported)
+                return shader;
+        }
+        var loaded = Resources.FindObjectsOfTypeAll<Shader>();
+        foreach (string name in MultiplyShaders)
+            foreach (var shader in loaded)
+                if (shader && shader.isSupported && shader.name == name)
+                    return shader;
+        return null;
     }
 
     private static Texture2D SurfaceAtlas()
